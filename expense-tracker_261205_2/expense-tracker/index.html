@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>日常收支記錄 · Cash Account</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="logo">
+        <div class="logo-icon">¥</div>
+        <div class="logo-text">
+          <h1>Cash Account</h1>
+          <p>日常收支記錄</p>
+        </div>
+        <button class="sidebar-close" id="sidebar-close" aria-label="關閉選單">×</button>
+      </div>
+      <nav class="nav">
+        <button class="nav-btn active" data-view="dashboard"><span class="nav-icon">📊</span><span>總覽</span></button>
+        <button class="nav-btn" data-view="add"><span class="nav-icon">➕</span><span>新增</span></button>
+        <button class="nav-btn" data-view="transactions"><span class="nav-icon">📋</span><span>紀錄</span></button>
+        <button class="nav-btn" data-view="edit"><span class="nav-icon">✏️</span><span>更正資料</span></button>
+        <button class="nav-btn" data-view="categories"><span class="nav-icon">🏷️</span><span>分類</span></button>
+        <button class="nav-btn" data-view="commission"><span class="nav-icon">🎨</span><span>委託</span></button>
+        <button class="nav-btn" data-view="settings"><span class="nav-icon">⚙️</span><span>設定</span></button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="balance-card">
+          <span class="label">目前結餘</span>
+          <span class="amount" id="sidebar-balance">HK$ 0.00</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+    <main class="main">
+      <header class="mobile-header">
+        <button class="menu-btn" id="menu-btn" aria-label="選單">☰</button>
+        <h1 class="mobile-title">Cash Account</h1>
+        <span class="mobile-balance" id="mobile-balance">HK$0</span>
+      </header>
+
+      <section id="view-dashboard" class="view active">
+        <header class="view-header">
+          <h2>總覽</h2>
+          <div class="header-actions">
+            <select id="month-select" class="select"></select>
+          </div>
+        </header>
+        <div class="stats-grid">
+          <div class="stat-card income">
+            <div class="stat-icon">↓</div>
+            <div class="stat-content">
+              <span class="stat-label">本月收入</span>
+              <span class="stat-value" id="month-income">HK$ 0</span>
+            </div>
+          </div>
+          <div class="stat-card expense">
+            <div class="stat-icon">↑</div>
+            <div class="stat-content">
+              <span class="stat-label">本月支出</span>
+              <span class="stat-value" id="month-expense">HK$ 0</span>
+            </div>
+          </div>
+          <div class="stat-card balance">
+            <div class="stat-icon">=</div>
+            <div class="stat-content">
+              <span class="stat-label">本月結餘</span>
+              <span class="stat-value" id="month-balance">HK$ 0</span>
+            </div>
+          </div>
+          <div class="stat-card total">
+            <div class="stat-icon">💰</div>
+            <div class="stat-content">
+              <span class="stat-label">累計結餘</span>
+              <span class="stat-value" id="total-balance">HK$ 0</span>
+            </div>
+          </div>
+        </div>
+        <div class="charts-row">
+          <div class="chart-card">
+            <h3>本月支出分類</h3>
+            <canvas id="category-chart"></canvas>
+          </div>
+          <div class="chart-card">
+            <h3>每日收支趨勢</h3>
+            <canvas id="trend-chart"></canvas>
+          </div>
+        </div>
+        <div class="recent-section">
+          <div class="section-header">
+            <h3>最近交易</h3>
+            <button class="link-btn" data-view="transactions">查看全部 →</button>
+          </div>
+          <div id="recent-list" class="transaction-list"></div>
+        </div>
+      </section>
+
+      <section id="view-add" class="view">
+        <header class="view-header">
+          <h2>新增記錄</h2>
+        </header>
+
+        <div class="scan-card">
+          <div class="scan-header">
+            <h3>📷 掃描單據自動填入</h3>
+            <p>使用相機拍攝收據，系統會嘗試辨識金額與店名，結果可再手動修正。</p>
+          </div>
+          <div class="scan-actions">
+            <label class="btn primary scan-btn">
+              <input type="file" id="receipt-input" accept="image/*" capture="environment" hidden>
+              開啟相機 / 選擇圖片
+            </label>
+            <button type="button" class="btn secondary" id="clear-scan-btn" style="display:none">清除掃描</button>
+          </div>
+          <div id="scan-preview" class="scan-preview" style="display:none">
+            <img id="scan-img" alt="收據預覽">
+            <div id="scan-status" class="scan-status"></div>
+            <pre id="scan-raw" class="scan-raw" style="display:none"></pre>
+          </div>
+        </div>
+
+        <form id="transaction-form" class="form-card">
+          <div class="form-row">
+            <div class="form-group">
+              <label>類型</label>
+              <div class="type-toggle">
+                <button type="button" class="type-btn active" data-type="expense">支出</button>
+                <button type="button" class="type-btn" data-type="income">收入</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="tx-date">日期</label>
+              <input type="date" id="tx-date" required>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group flex-2">
+              <label for="tx-category">分類</label>
+              <select id="tx-category" required></select>
+            </div>
+            <div class="form-group flex-2">
+              <label for="tx-subcategory">子分類 / 店名</label>
+              <input type="text" id="tx-subcategory" placeholder="例如：芳華、Netflix">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="tx-amount">金額 (HKD)</label>
+              <input type="number" id="tx-amount" step="0.01" min="0" required placeholder="0.00">
+            </div>
+            <div class="form-group">
+              <label for="tx-payment">付款方式</label>
+              <select id="tx-payment">
+                <option value="CAS">現金 (CAS)</option>
+                <option value="CRE">信用卡 (CRE)</option>
+                <option value="OCT">八達通 (OCT)</option>
+                <option value="ATM">ATM 轉帳</option>
+                <option value="PPS">繳費靈 (PPS)</option>
+                <option value="FPS">轉數快 (FPS)</option>
+                <option value="WEB">網上支付</option>
+                <option value="STRIPE">Stripe</option>
+                <option value="PAYPAL">PayPal</option>
+                <option value="PAYME">PayMe</option>
+                <option value="OTHER">其他</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="tx-note">備註</label>
+            <textarea id="tx-note" rows="2" placeholder="可選備註…"></textarea>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn primary">儲存記錄</button>
+            <button type="reset" class="btn secondary">清除</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="view-transactions" class="view">
+        <header class="view-header">
+          <h2>交易紀錄</h2>
+          <div class="header-actions">
+            <input type="month" id="filter-month" class="select">
+            <select id="filter-category" class="select"><option value="">全部分類</option></select>
+            <select id="filter-type" class="select">
+              <option value="">全部類型</option>
+              <option value="expense">支出</option>
+              <option value="income">收入</option>
+            </select>
+          </div>
+        </header>
+        <div class="table-card table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>類型</th>
+                <th>分類</th>
+                <th>子分類</th>
+                <th>金額</th>
+                <th>付款</th>
+                <th>備註</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="tx-table-body"></tbody>
+          </table>
+          <div id="tx-empty" class="empty-state" style="display:none"><p>暫無交易紀錄</p></div>
+        </div>
+      </section>
+
+      <section id="view-edit" class="view">
+        <header class="view-header">
+          <h2>更正資料</h2>
+          <p class="view-desc">搜尋並編輯既有交易。點擊「編輯」即可修改欄位。</p>
+        </header>
+        <div class="edit-toolbar">
+          <input type="search" id="edit-search" class="search-input" placeholder="搜尋店名、備註、金額…">
+          <select id="edit-filter-type" class="select">
+            <option value="">全部</option>
+            <option value="expense">支出</option>
+            <option value="income">收入</option>
+          </select>
+        </div>
+        <div class="table-card table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>類型</th>
+                <th>分類</th>
+                <th>子分類</th>
+                <th>金額</th>
+                <th>付款</th>
+                <th>備註</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="edit-table-body"></tbody>
+          </table>
+          <div id="edit-empty" class="empty-state" style="display:none"><p>沒有符合的資料</p></div>
+        </div>
+      </section>
+
+      <section id="view-categories" class="view">
+        <header class="view-header">
+          <h2>分類統計</h2>
+          <div class="header-actions">
+            <select id="cat-month-select" class="select"></select>
+          </div>
+        </header>
+        <div class="category-stats" id="category-stats"></div>
+      </section>
+
+      <section id="view-commission" class="view">
+        <header class="view-header">
+          <h2>委託收入</h2>
+          <button class="btn primary" id="add-commission-btn">+ 新增委託</button>
+        </header>
+        <div class="table-card table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>狀態</th>
+                <th>日期</th>
+                <th>客戶</th>
+                <th>專案</th>
+                <th>金額</th>
+                <th>實收</th>
+                <th>付款</th>
+                <th>備註</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="commission-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="view-settings" class="view">
+        <header class="view-header">
+          <h2>設定</h2>
+        </header>
+
+        <div class="settings-card">
+          <div class="setting-group">
+            <h3>🎨 網頁配色</h3>
+            <p>可自行調整主色與背景，變更會即時套用並儲存。</p>
+            <div class="theme-grid">
+              <div class="theme-item">
+                <label>主色 (Primary)</label>
+                <input type="color" id="theme-primary" value="#6c9eff">
+              </div>
+              <div class="theme-item">
+                <label>背景色</label>
+                <input type="color" id="theme-bg" value="#0f1117">
+              </div>
+              <div class="theme-item">
+                <label>卡片背景</label>
+                <input type="color" id="theme-card" value="#1a1d27">
+              </div>
+              <div class="theme-item">
+                <label>文字顏色</label>
+                <input type="color" id="theme-text" value="#e8eaed">
+              </div>
+              <div class="theme-item">
+                <label>收入色</label>
+                <input type="color" id="theme-income" value="#34d399">
+              </div>
+              <div class="theme-item">
+                <label>支出色</label>
+                <input type="color" id="theme-expense" value="#f87171">
+              </div>
+            </div>
+            <div class="setting-actions" style="margin-top:16px">
+              <button class="btn secondary" id="theme-reset-btn">還原預設配色</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <h3>📂 資料匯出 / 匯入 (Excel)</h3>
+            <p>可匯出成 .xlsx 檔案備份，或匯入 .xlsx 更新資料。</p>
+            <div class="setting-actions">
+              <button class="btn primary" id="export-xlsx-btn">匯出 Excel (.xlsx)</button>
+              <button class="btn secondary" id="import-xlsx-btn">匯入 Excel (.xlsx)</button>
+              <input type="file" id="import-xlsx-file" accept=".xlsx,.xls" hidden>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <h3>💾 JSON 備份</h3>
+            <div class="setting-actions">
+              <button class="btn secondary" id="export-json-btn">匯出 JSON</button>
+              <button class="btn secondary" id="import-json-btn">匯入 JSON</button>
+              <input type="file" id="import-json-file" accept=".json" hidden>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <h3>⚠️ 危險區域</h3>
+            <button class="btn danger" id="clear-btn">清除所有資料</button>
+          </div>
+
+          <div class="setting-group">
+            <h3>關於</h3>
+            <p>此網站參考「Cash Account.xlsx」結構設計。字體使用思源黑體（Noto Sans TC）。資料僅保存在本機瀏覽器。</p>
+            <p class="muted">單據掃描使用 Tesseract.js OCR，辨識結果僅供參考，請務必檢查後再儲存。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="edit-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>編輯交易</h3>
+        <button class="modal-close" data-close="edit-modal">&times;</button>
+      </div>
+      <form id="edit-form">
+        <input type="hidden" id="edit-id">
+        <div class="form-row">
+          <div class="form-group">
+            <label>類型</label>
+            <select id="edit-type">
+              <option value="expense">支出</option>
+              <option value="income">收入</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>日期</label>
+            <input type="date" id="edit-date" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>分類</label>
+            <select id="edit-category"></select>
+          </div>
+          <div class="form-group">
+            <label>子分類 / 店名</label>
+            <input type="text" id="edit-subcategory">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>金額</label>
+            <input type="number" id="edit-amount" step="0.01" min="0" required>
+          </div>
+          <div class="form-group">
+            <label>付款方式</label>
+            <select id="edit-payment">
+              <option value="CAS">現金 (CAS)</option>
+              <option value="CRE">信用卡 (CRE)</option>
+              <option value="OCT">八達通 (OCT)</option>
+              <option value="ATM">ATM</option>
+              <option value="PPS">PPS</option>
+              <option value="FPS">FPS</option>
+              <option value="WEB">WEB</option>
+              <option value="STRIPE">Stripe</option>
+              <option value="PAYPAL">PayPal</option>
+              <option value="PAYME">PayMe</option>
+              <option value="OTHER">其他</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>備註</label>
+          <textarea id="edit-note" rows="2"></textarea>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn primary">儲存修改</button>
+          <button type="button" class="btn secondary modal-close" data-close="edit-modal">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="commission-modal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>新增 / 編輯委託</h3>
+        <button class="modal-close" data-close="commission-modal">&times;</button>
+      </div>
+      <form id="commission-form">
+        <input type="hidden" id="comm-id">
+        <div class="form-row">
+          <div class="form-group">
+            <label>狀態</label>
+            <select id="comm-status">
+              <option value="Done">Done</option>
+              <option value="Waiting">Waiting</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>日期</label>
+            <input type="date" id="comm-date" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>客戶</label>
+            <input type="text" id="comm-client" required>
+          </div>
+          <div class="form-group">
+            <label>專案</label>
+            <input type="text" id="comm-project" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>金額</label>
+            <input type="number" id="comm-amount" step="0.01" required>
+          </div>
+          <div class="form-group">
+            <label>實收 (Net)</label>
+            <input type="number" id="comm-net" step="0.01">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>付款方式</label>
+            <select id="comm-via">
+              <option value="WEB">WEB</option>
+              <option value="FPS">FPS</option>
+              <option value="STRIPE">STRIPE</option>
+              <option value="PAYPAL">PAYPAL</option>
+              <option value="PAYME">PAYME</option>
+              <option value="CASH">CASH</option>
+              <option value="P COIN">P COIN</option>
+              <option value="OTHER">OTHER</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>備註</label>
+            <input type="text" id="comm-remarks">
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn primary">儲存</button>
+          <button type="button" class="btn secondary modal-close" data-close="commission-modal">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>
